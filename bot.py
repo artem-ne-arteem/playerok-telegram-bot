@@ -7,7 +7,7 @@ import httpx
 from PlayerokAPI import Account
 from menu import Menu
 from store import Store, rub, APPLE_AMOUNTS
-from login import DATA_DIR as ROOT, SESSION, restore, save_session, prepare_storage
+from login import DATA_DIR as ROOT, SESSION, restore, save_session, prepare_storage, import_host_session
 from PlayerokAPI.exceptions import ForbiddenError, UnauthorizedError
 
 HELP = """Управление магазином
@@ -374,6 +374,13 @@ async def main():
         print("Проверь OWNER_ID в .env. Нужен числовой Telegram ID без букв и знаков.")
         return
     owner = int(raw or 0)
+    if owner and os.getenv("PLAYEROK_SESSION"):
+        try:
+            import_host_session(os.environ["PLAYEROK_SESSION"])
+            print("Сессия Bothost загружена", flush=True)
+        except Exception:
+            print("Проверь BOT_STORAGE_KEY и повтори вход через bothost-login.bat",flush=True)
+            return
     if not owner or not (SESSION.exists() or os.getenv("PLAYEROK_TOKEN")):
         print("Режим настройки. Для получения OWNER_ID отправь боту /id." if not owner
               else "Playerok отключён. Открой login.bat для входа.")

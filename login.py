@@ -5,6 +5,8 @@ import json
 import os
 import re
 import tempfile
+import subprocess
+import sys
 from getpass import getpass
 from pathlib import Path
 
@@ -16,7 +18,8 @@ from PlayerokAPI.exceptions import (BadRequestError, ForbiddenError, NetworkErro
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
-DATA_DIR = Path(os.getenv("BOT_DATA_DIR") or ROOT).resolve()
+DATA_DIR = Path(os.getenv("BOT_DATA_DIR") or os.getenv("DATA_DIR") or
+                ("/app/data" if os.name!="nt" and Path("/app/data").is_dir() else ROOT)).resolve()
 SESSION = DATA_DIR / "playerok.session"
 PREFIX = b"playerok-fernet-v1:"
 
@@ -68,13 +71,32 @@ def save_session(account, path=SESSION):
                (c.domain.lstrip(".") == "playerok.com" or c.domain.endswith(".playerok.com"))]
     if not any(c["name"] in ("access","token") and c["value"] for c in cookies):
         raise ValueError("Нет сессии")
-    encrypted = protect(json.dumps(cookies).encode())
+    write_encrypted(path, protect(json.dumps(cookies).encode()))
+
+
+def write_encrypted(path, encrypted):
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name, delete=False) as tmp:
         tmp.write(encrypted)
     try:
         os.replace(tmp.name, path)
     finally:
         Path(tmp.name).unlink(missing_ok=True)
+
+
+def import_host_session(value, path=SESSION):
+    """Only import a newly supplied encrypted login, never replay after refresh."""
+    from cryptography.fernet import Fernet
+    import hashlib
+    value = value.strip().encode("ascii")
+    marker = path.with_suffix(".session.imported")
+    digest = hashlib.sha256(value).digest()
+    if path.exists() and marker.exists() and marker.read_bytes()==digest:
+        return
+    raw = Fernet(os.environ["BOT_STORAGE_KEY"].encode()).decrypt(value,ttl=1800)
+    if not any(c["name"] in ("token","access") and c["value"] for c in json.loads(raw)):
+        raise ValueError("Нет сессии")
+    write_encrypted(path,PREFIX+value)
+    write_encrypted(marker,digest)
 
 
 def restore(account, path=SESSION):
@@ -110,15 +132,37 @@ async def sign_in(account, email, path=SESSION):
 
 
 async def main():
-    prepare_storage()
+    hosted = "--bothost" in sys.argv
+    if hosted:
+        from cryptography.fernet import Fernet
+        key = getpass("Вставь BOT_STORAGE_KEY из Bothost (ввод скрыт) > ").strip()
+        try:
+            Fernet(key.encode())
+        except ValueError:
+            print("Проверь BOT_STORAGE_KEY. Вставь только значение, без имени переменной.")
+            return
+        os.environ["BOT_STORAGE_KEY"] = key
+    else:
+        prepare_storage()
     print("Playerok  |  Вход по электронной почте\n")
-    if SESSION.exists() and input("Заменить сохранённую сессию после входа? [y/N] > ").strip().lower() not in ("y","да"):
+    if not hosted and SESSION.exists() and input("Заменить сохранённую сессию после входа? [y/N] > ").strip().lower() not in ("y","да"):
         return
     email = input("Почта аккаунта Playerok > ").strip()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email):
         print("Проверь адрес почты и запусти login.bat ещё раз.")
         return
     async with Account(retries=0) as account:
+        if hosted:
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder)/"playerok.session"
+                await sign_in(account,email,path)
+                value = path.read_bytes().removeprefix(PREFIX).decode("ascii")
+                subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",
+                                "Set-Clipboard -Value ([Console]::In.ReadToEnd())"],
+                               input=value, text=True, check=True)
+            print("Вход выполнен. Зашифрованное значение скопировано в буфер обмена.")
+            print("Вставь его в PLAYEROK_SESSION в Bothost и перезапусти бота в течение 30 минут.")
+            return
         me = await sign_in(account,email)
         print("Вход выполнен ·", me.username or me.id)
         print("Сессия сохранена. Перезапусти бота.")

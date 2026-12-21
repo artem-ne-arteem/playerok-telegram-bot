@@ -10,6 +10,23 @@ from login import sign_in, restore
 
 
 class LoginTests(unittest.IsolatedAsyncioTestCase):
+    async def test_host_import(self):
+        import os
+        from login import import_host_session, PREFIX
+        from cryptography.fernet import Fernet, InvalidToken
+        key = Fernet.generate_key()
+        data = b'[{"name":"access","value":"demo"}]'
+        value = Fernet(key).encrypt(data).decode()
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,BOT_STORAGE_KEY=key.decode()):
+            path = Path(folder)/"playerok.session"
+            import_host_session(value,path)
+            self.assertEqual(path.read_bytes(),PREFIX+value.encode())
+            path.write_bytes(b"refreshed")
+            import_host_session(value,path)
+            with self.assertRaises(InvalidToken):
+                import_host_session(Fernet(key).encrypt_at_time(data,1).decode(),path)
+            self.assertEqual(path.read_bytes(),b"refreshed")
+
     async def flow(self, two_factor=False, reject=False):
         calls = []
         def service(request):
