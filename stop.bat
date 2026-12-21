@@ -1,0 +1,3 @@
+@echo off
+cd /d "%~dp0"
+powershell.exe -NoProfile -Command "$expected = Join-Path (Get-Location) '.venv\Scripts\python.exe'; $bots = Get-CimInstance Win32_Process -Filter 'Name = ''python.exe''' | Where-Object { $_.ExecutablePath -eq $expected -and $_.CommandLine -match '\sbot\.py\s*$' }; foreach ($bot in $bots) { Get-CimInstance Win32_Process -Filter ('ParentProcessId = ' + $bot.ProcessId) | Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -match '\sbot\.py\s*$' } | ForEach-Object { Stop-Process -Id $_.ProcessId }; if (Get-Process -Id $bot.ProcessId -ErrorAction SilentlyContinue) { Stop-Process -Id $bot.ProcessId } }"

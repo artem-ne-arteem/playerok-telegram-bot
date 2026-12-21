@@ -1,0 +1,4 @@
+PlayerokAPI==0.4.1
+httpx==0.29.0
+python-dotenv==1.2.4
+cryptography==49.0.0
